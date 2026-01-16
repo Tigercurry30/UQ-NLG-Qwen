@@ -83,11 +83,16 @@ def get_generations(model_name:str, args, seed=10, old_sequences=None, max_num_g
         generation_config = transformers.GenerationConfig(**generation_config)
         if args.decoding_method == 'beam_search':
             raise NotImplementedError()
-        elif args.decoding_method == 'greedy':
-            most_likely_generations = model.generate(input_ids, attention_mask=batch['attention_mask'].to(device),
-                                                    num_beams=1,
-                                                    do_sample=False,
-                                                    generation_config=generation_config).cpu()[0, input_length:]
+
+        # ✅ 无论使用什么 decoding_method，都先生成一条 greedy 作为 most_likely
+        most_likely_generations = model.generate(
+            input_ids,
+            attention_mask=batch['attention_mask'].to(device),
+            num_beams=1,
+            do_sample=False,
+            generation_config=generation_config
+        ).cpu()[0, input_length:]
+
         generations = []
         num_gens = args.num_generations_per_prompt
         while num_gens > 0:

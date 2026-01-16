@@ -78,19 +78,42 @@ def get_dataset(tokenizer, split='validation'):
 
 
 def _generate_config(tokenizer):
+    """
+    生成配置：定义 early stop 的 eos_token_id，以及避免模型继续生成下一轮问题的 bad_words_ids。
+    原实现只支持 Llama/GPT2；这里改为通用 tokenizer 也可用（如 Qwen3）。
+    """
 
-    if tokenizer.__class__.__name__ == 'LlamaTokenizer':
-        eos_token_id = [tokenizer.encode(_)[-1] for _ in ['.', '\n']] + [29889]  # seems to be '.' as well
-        #eos_token_id = [tokenizer(_)['input_ids'] for _ in ['\n', ',', '.']]
-    elif tokenizer.__class__.__name__ == 'GPT2Tokenizer':
-        eos_token_id = [tokenizer.encode(_)[1] for _ in ['.', '\n']]
-    else:
-        raise NotImplementedError
-    eos_token_id += [tokenizer.eos_token_id]
-    question_framing_ids = ['Question:', ' Question:', '\n', 'Answer:', ' Answer:', 'Q:']
-    # Follows Kuhn et al 2023 as Llama does not have CoQA
-    question_framing_ids = [[tokenizer(eos_token)['input_ids'][1]] for eos_token in question_framing_ids]
-    return dict(eos_token_id=eos_token_id, bad_words_ids=question_framing_ids)
+    def enc_last(text: str):
+        # 不加特殊符号，取最后一个 token id（更通用）
+        ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+        if len(ids) == 0:
+            ids = tokenizer.encode(text)
+        return ids[-1]
+
+    # 1) eos_token_id：尽量包含 '.' 和 '\n' 的 token，以及 tokenizer 自带 eos
+    eos_token_id = []
+    try:
+        eos_token_id.extend([enc_last("."), enc_last("\n")])
+    except Exception:
+        pass
+
+    # Llama 的特殊 token（原代码保留）
+    if tokenizer.__class__.__name__ == "LlamaTokenizer":
+        eos_token_id += [29889]  # seems to be '.' as well
+
+    if getattr(tokenizer, "eos_token_id", None) is not None:
+        eos_token_id.append(tokenizer.eos_token_id)
+
+    # 去重
+    eos_token_id = list(dict.fromkeys(eos_token_id))
+
+    # 2) bad_words_ids：禁止模型输出 "Question:" / "Q:" 等，避免跑到下一问
+    question_framing_texts = ['Question:', ' Question:', '\n', 'Answer:', ' Answer:', 'Q:']
+    # transformers 期望 bad_words_ids 是 List[List[int]]
+    bad_words_ids = [[enc_last(t)] for t in question_framing_texts]
+
+    return dict(eos_token_id=eos_token_id, bad_words_ids=bad_words_ids)
+
 
 if __name__ == '__main__':
     import models
